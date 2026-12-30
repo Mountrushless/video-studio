@@ -126,6 +126,17 @@ def render(scenes, out, tts=speak):
             "-c", "copy", "-movflags", "+faststart", out)
 
 # ---------- Commands ----------
+def tidy(plan):
+    """Gemini sometimes wraps the script in a list, or returns only the scenes."""
+    if isinstance(plan, list) and plan and isinstance(plan[0], dict):
+        plan = plan[0] if "scenes" in plan[0] else {"scenes": plan}
+    scenes = plan.get("scenes") if isinstance(plan, dict) else None
+    if not scenes or not all(isinstance(x, dict) and x.get("voice") and x.get("text") for x in scenes):
+        raise RuntimeError("Gemini returned an unusable script. Run make again.")
+    plan.setdefault("title", str(scenes[0]["text"]))
+    plan.setdefault("caption", plan["title"])
+    return plan
+
 def make():
     try:
         trends = research()
@@ -133,7 +144,7 @@ def make():
         say(f"Research skipped: {str(e)[:500]}")
         trends = "No trend data this week."
     past = run("gh", "release", "list", "--limit", "40", "--json", "name", "--jq", ".[].name")
-    plan = json.loads(gemini(f"""You write original vertical short videos about: {NICHE}.
+    plan = tidy(json.loads(gemini(f"""You write original vertical short videos about: {NICHE}.
 STYLE INSTRUCTIONS:
 {read('skill.md')}
 LESSONS FROM MY PAST PERFORMANCE:
@@ -144,7 +155,7 @@ ALREADY MADE, do not repeat:
 {past}
 Only state facts you are confident are true. 30-45 seconds total, strong first line.
 Return JSON: {{"title": "under 90 chars", "caption": "with 3 hashtags", "facts_to_check": ["..."],
-"scenes": [{{"text": "max 8 words on screen", "voice": "narration", "bg": "#rrggbb dark", "accent": "#rrggbb bright"}}]}}""", as_json=True))
+"scenes": [{{"text": "max 8 words on screen", "voice": "narration", "bg": "#rrggbb dark", "accent": "#rrggbb bright"}}]}}""", as_json=True)))
     scenes = plan["scenes"][:10]
     tag = "vid-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d%H%M%S")
     render(scenes, f"{tag}.mp4")
